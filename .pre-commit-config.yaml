@@ -211,7 +211,7 @@ repos:
         # locally to get the online-only audits.
 
   - repo: https://github.com/astral-sh/uv-pre-commit
-    rev: dd409d04a3fa4a50f918dddb3ad3c6d8f46ab2cd # 0.13.4
+    rev: 2eebb15a678f00f4bbce9fd2eea72aa5213b3dbd # 0.13.15
     hooks:
       - id: uv-lock
       # uv-sync is a post-checkout/post-merge/post-rewrite hook, not a
