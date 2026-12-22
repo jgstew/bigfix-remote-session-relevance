@@ -5,7 +5,7 @@ Guidance for AI coding agents working in this repo. Human-facing docs are
 
 ## What this is
 
-A Python (>=3.11) library and CLI that evaluates BigFix session relevance
+A Python (>=3.11.5) library and CLI that evaluates BigFix session relevance
 through the REST API, BigFix Explorer and the Web Reports SOAP API, fanning
 out across every configured deployment. Entry point:
 `bigfix_remote_session_relevance.cli:main`.
