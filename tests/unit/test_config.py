@@ -10,6 +10,7 @@ import pytest
 
 from bigfix_remote_session_relevance.config import (
     ConnectionConfig,
+    _besapi_compat,
     default_config_path,
     load_config,
     redacted_summary,
@@ -185,6 +186,135 @@ def test_besapi_compat_not_used_when_config_exists(
     monkeypatch.setenv("BES_PASSWORD", "pw")
     cfg = load_config(_write(tmp_path / "c.toml", SAMPLE))
     assert [c.name for c in cfg.connections] == ["dev-root", "dev-wr"]
+
+
+# -- _besapi_compat: characterization (issue #73) -------------------------------
+# Pins today's behavior before this code moves upstream (bigfix-content-common).
+# Where it differs from besapi itself, the test says so; differences are
+# decided there, not here.
+
+_BESAPI_CONF = "[besapi]\nBES_ROOT_SERVER = {server}\nBES_USER_NAME = {user}\nBES_PASSWORD = {pw}\n"
+
+
+def _write_besapi_conf(path: Path, *, server: str = "h", user: str = "op", pw: str = "pw") -> Path:
+    path.write_text(_BESAPI_CONF.format(server=server, user=user, pw=pw))
+    return path
+
+
+def test_besapi_compat_none_without_env_or_conf() -> None:
+    assert _besapi_compat() is None
+
+
+@pytest.mark.parametrize("missing", ["BES_ROOT_SERVER", "BES_USER_NAME", "BES_PASSWORD"])
+def test_besapi_compat_env_needs_all_three(missing: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    for var in ("BES_ROOT_SERVER", "BES_USER_NAME", "BES_PASSWORD"):
+        monkeypatch.setenv(var, "x")
+    monkeypatch.setenv(missing, "")  # empty counts as unset
+    assert _besapi_compat() is None
+
+
+def test_besapi_compat_env_fields(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("BES_ROOT_SERVER", "root.example.com")
+    monkeypatch.setenv("BES_USER_NAME", "op")
+    monkeypatch.setenv("BES_PASSWORD", "pw")
+    cfg = _besapi_compat()
+    assert cfg is not None
+    assert (cfg.source, cfg.path) == ("besapi-env", None)
+    (c,) = cfg.connections
+    assert (c.name, c.backend, c.server, c.username) == (
+        "besapi-env",
+        "rest",
+        "root.example.com",
+        "op",
+    )
+    assert c.resolve_password() == "pw"
+
+
+def test_besapi_compat_env_wins_over_conf(
+    _isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_besapi_conf(_isolated_home / ".besapi.conf", server="from-conf")
+    monkeypatch.setenv("BES_ROOT_SERVER", "from-env")
+    monkeypatch.setenv("BES_USER_NAME", "op")
+    monkeypatch.setenv("BES_PASSWORD", "pw")
+    cfg = _besapi_compat()
+    assert cfg is not None
+    assert cfg.connections[0].server == "from-env"
+
+
+def test_besapi_compat_partial_env_falls_back_to_conf(
+    _isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    conf = _write_besapi_conf(_isolated_home / ".besapi.conf", server="from-conf")
+    monkeypatch.setenv("BES_ROOT_SERVER", "from-env")
+    cfg = _besapi_compat()
+    assert cfg is not None
+    assert (cfg.source, cfg.path) == ("besapi-conf", conf)
+    (c,) = cfg.connections
+    assert (c.name, c.backend, c.server, c.username) == ("besapi-conf", "rest", "from-conf", "op")
+    assert c.resolve_password() == "pw"
+
+
+@pytest.mark.parametrize(
+    "where",
+    [
+        pytest.param("home/besapi.conf", id="home-no-dot"),
+        pytest.param("cwd/besapi.conf", id="cwd"),
+        pytest.param("home/.besapi.conf/", id="directory-not-file"),
+    ],
+)
+def test_besapi_compat_reads_only_dot_besapi_conf_in_home(
+    where: str, _isolated_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # besapi also searches /etc/besapi.conf, ~/besapi.conf and ./besapi.conf;
+    # this reads only ~/.besapi.conf (a gap noted in issue #73).
+    cwd = tmp_path / "cwd"
+    cwd.mkdir()
+    monkeypatch.chdir(cwd)
+    base, name = where.split("/", 1)
+    folder = _isolated_home if base == "home" else cwd
+    if name.endswith("/"):
+        (folder / name.rstrip("/")).mkdir()
+    else:
+        _write_besapi_conf(folder / name)
+    assert _besapi_compat() is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("[other]\nBES_ROOT_SERVER = h\n", id="no-besapi-section"),
+        pytest.param("[besapi]\nBES_ROOT_SERVER = h\nBES_USER_NAME = op\n", id="no-password"),
+        pytest.param("[besapi]\nBES_USER_NAME = op\nBES_PASSWORD = pw\n", id="no-server"),
+        pytest.param("[besapi]\nBES_ROOT_SERVER = h\nBES_PASSWORD = pw\n", id="no-user"),
+        pytest.param("not an ini file\n", id="unparsable"),
+        # Interpolation is on and a failure is not retried raw, so a lone %
+        # drops the whole file (besapi itself falls back to the raw value).
+        pytest.param(_BESAPI_CONF.format(server="h", user="op", pw="p%w"), id="lone-percent"),
+    ],
+)
+def test_besapi_compat_unusable_conf_is_ignored(text: str, _isolated_home: Path) -> None:
+    (_isolated_home / ".besapi.conf").write_text(text)
+    assert _besapi_compat() is None
+
+
+def test_besapi_compat_conf_interpolates_double_percent(_isolated_home: Path) -> None:
+    _write_besapi_conf(_isolated_home / ".besapi.conf", pw="p%%w")
+    cfg = _besapi_compat()
+    assert cfg is not None
+    assert cfg.connections[0].resolve_password() == "p%w"
+
+
+def test_besapi_compat_conf_keys_are_case_insensitive_section_is_not(
+    _isolated_home: Path,
+) -> None:
+    conf = _isolated_home / ".besapi.conf"
+    conf.write_text("[besapi]\nbes_root_server = h\nbes_user_name = op\nbes_password = pw\n")
+    cfg = _besapi_compat()
+    assert cfg is not None
+    assert cfg.connections[0].username == "op"
+    conf.write_text("[BESAPI]\nBES_ROOT_SERVER = h\nBES_USER_NAME = op\nBES_PASSWORD = pw\n")
+    assert _besapi_compat() is None
 
 
 def test_save_creates_file_with_0600(_isolated_home: Path) -> None:

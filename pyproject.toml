@@ -123,10 +123,14 @@ markers = [
 ]
 
 [tool.coverage.run]
-source = ["src"]
+source = ["bigfix_remote_session_relevance"]
 branch = true
 
 [tool.coverage.report]
+# The floor only ever goes up (issue #73): raise it when tests raise the total,
+# never lower it to make a change pass. CI gates on one leg (test.yaml).
+fail_under = 92
+show_missing = true
 exclude_also = [
   "if TYPE_CHECKING:",
   "raise NotImplementedError",
