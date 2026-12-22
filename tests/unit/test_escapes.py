@@ -45,6 +45,8 @@ def test_unescape_accepts_uppercase_hex() -> None:
 
 def test_unescape_leaves_bare_percent() -> None:
     assert unescape_answer("100% %z1 %4") == "100% %z1 %4"
+    assert unescape_answer("end%") == "end%"
+    assert unescape_answer("%") == "%"
 
 
 def test_escape_set_is_percent_and_controls_only() -> None:
@@ -160,3 +162,9 @@ def test_escape_controls_keep_newlines_still_escapes_cr() -> None:
 def test_escape_controls_printable_is_the_same_object() -> None:
     text = "café €"
     assert escape_controls(text) is text
+
+
+def test_escape_controls_leaves_unprintable_above_latin1() -> None:
+    # Pinned, not endorsed: line/paragraph separators and bidi overrides are
+    # not printable but are shown as is, since only C0, DEL and C1 are escaped.
+    assert escape_controls("a\u2028b\u202ec\u2029") == "a\u2028b\u202ec\u2029"
