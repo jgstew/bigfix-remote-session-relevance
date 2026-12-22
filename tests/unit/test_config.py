@@ -9,6 +9,9 @@ from pathlib import Path
 import pytest
 
 from bigfix_remote_session_relevance.config import (
+    DEFAULT_CONNECT_TIMEOUT,
+    DEFAULT_READ_TIMEOUT,
+    DEFAULT_VERIFY,
     ConnectionConfig,
     _besapi_compat,
     default_config_path,
@@ -228,6 +231,11 @@ def test_besapi_compat_env_fields(monkeypatch: pytest.MonkeyPatch) -> None:
         "op",
     )
     assert c.resolve_password() == "pw"
+    assert (c.verify, c.connect_timeout, c.read_timeout) == (
+        DEFAULT_VERIFY,
+        DEFAULT_CONNECT_TIMEOUT,
+        DEFAULT_READ_TIMEOUT,
+    )
 
 
 def test_besapi_compat_env_wins_over_conf(
@@ -253,6 +261,11 @@ def test_besapi_compat_partial_env_falls_back_to_conf(
     (c,) = cfg.connections
     assert (c.name, c.backend, c.server, c.username) == ("besapi-conf", "rest", "from-conf", "op")
     assert c.resolve_password() == "pw"
+    assert (c.verify, c.connect_timeout, c.read_timeout) == (
+        DEFAULT_VERIFY,
+        DEFAULT_CONNECT_TIMEOUT,
+        DEFAULT_READ_TIMEOUT,
+    )
 
 
 @pytest.mark.parametrize(
@@ -260,7 +273,6 @@ def test_besapi_compat_partial_env_falls_back_to_conf(
     [
         pytest.param("home/besapi.conf", id="home-no-dot"),
         pytest.param("cwd/besapi.conf", id="cwd"),
-        pytest.param("home/.besapi.conf/", id="directory-not-file"),
     ],
 )
 def test_besapi_compat_reads_only_dot_besapi_conf_in_home(
@@ -272,12 +284,26 @@ def test_besapi_compat_reads_only_dot_besapi_conf_in_home(
     cwd.mkdir()
     monkeypatch.chdir(cwd)
     base, name = where.split("/", 1)
-    folder = _isolated_home if base == "home" else cwd
-    if name.endswith("/"):
-        (folder / name.rstrip("/")).mkdir()
-    else:
-        _write_besapi_conf(folder / name)
+    _write_besapi_conf((_isolated_home if base == "home" else cwd) / name)
     assert _besapi_compat() is None
+
+
+def test_besapi_compat_conf_directory_is_ignored(_isolated_home: Path) -> None:
+    # The is_file() guard is not observable today: without it ConfigParser.read
+    # skips what it cannot open and the lookup returns None the same way.
+    (_isolated_home / ".besapi.conf").mkdir()
+    assert _besapi_compat() is None
+
+
+def test_besapi_compat_undecodable_conf_raises(_isolated_home: Path) -> None:
+    # Read in the locale encoding, and a decode error is neither caught nor a
+    # ConfigError: it escapes load_config (a gap noted in issue #73). 0x81 is
+    # invalid UTF-8 and undefined in cp1252, so this holds on every CI leg.
+    (_isolated_home / ".besapi.conf").write_bytes(
+        b"[besapi]\nBES_ROOT_SERVER = h\nBES_USER_NAME = op\nBES_PASSWORD = p\x81w\n"
+    )
+    with pytest.raises(UnicodeDecodeError):
+        _besapi_compat()
 
 
 @pytest.mark.parametrize(
