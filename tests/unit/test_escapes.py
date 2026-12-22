@@ -116,3 +116,47 @@ def test_escape_controls_for_display(text: str, shown: str) -> None:
 
 def test_escape_controls_can_keep_newlines() -> None:
     assert escape_controls("a\nb\x1b", keep_newlines=True) == "a\nb%1b"
+
+
+# -- characterization (issue #73) -----------------------------------------------
+# Pins today's behavior before this code moves upstream (bigfix-content-common).
+
+
+def test_unescape_decodes_one_character_per_escape_not_utf8() -> None:
+    # Each %xx is chr(byte): a UTF-8 sequence is not joined. (bigfix-remote-
+    # client-relevance agrees; the runner's urllib.parse.unquote would give "é".)
+    assert unescape_answer("x%c3%a9") == "x\u00c3\u00a9"
+    assert unescape_answer("%ff%80") == "\u00ff\u0080"
+
+
+def test_unescape_without_percent_is_the_same_object() -> None:
+    text = "no escapes here"
+    assert unescape_answer(text) is text
+
+
+def test_escape_answer_fast_path_is_the_same_object() -> None:
+    text = "printable, no percent"
+    assert escape_answer(text) is text
+
+
+def test_escape_answer_is_lowercase_hex() -> None:
+    assert escape_answer("\x1b\x7f") == "%1b%7f"
+
+
+def test_escape_controls_set_is_c0_but_tab_del_and_c1() -> None:
+    shown = {chr(c) for c in range(0x100) if escape_controls(chr(c)) != chr(c)}
+    assert shown == {*map(chr, range(0x20)), *map(chr, range(0x7F, 0xA0))} - {"\t"}
+    assert escape_controls("\x9b") == "%9b"
+
+
+def test_escape_controls_leaves_percent_and_tab() -> None:
+    assert escape_controls("%SystemRoot%\t\x00") == "%SystemRoot%\t%00"
+
+
+def test_escape_controls_keep_newlines_still_escapes_cr() -> None:
+    assert escape_controls("a\r\nb", keep_newlines=True) == "a%0d\nb"
+
+
+def test_escape_controls_printable_is_the_same_object() -> None:
+    text = "café €"
+    assert escape_controls(text) is text

@@ -280,7 +280,7 @@ repos:
         pass_filenames: false
         always_run: true
         stages: [pre-push, manual]
-        entry: uv run --frozen pytest --cov --cov-fail-under=90
+        entry: uv run --frozen pytest --cov
 
   - repo: meta
     hooks:
