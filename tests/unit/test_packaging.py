@@ -37,8 +37,14 @@ def test_python_classifiers_are_the_versions_ci_tests() -> None:
     assert _claimed_versions() == tested
 
 
+def test_requires_python_is_3_11_5() -> None:
+    # Fixed soupsieve releases (via beautifulsoup4) need 3.11.5; a bare 3.11
+    # floor makes uv keep a vulnerable one for 3.11.0-3.11.4.
+    assert _project()["requires-python"] == ">=3.11.5"
+
+
 def test_python_classifiers_start_at_requires_python() -> None:
-    match = re.fullmatch(r">=\s*(3\.\d+)", _project()["requires-python"].strip())
+    match = re.fullmatch(r">=\s*(3\.\d+)(?:\.\d+)?", _project()["requires-python"].strip())
     assert match, "requires-python is expected to be a plain lower bound"
     assert min(_claimed_versions(), key=lambda v: int(v.split(".")[1])) == match.group(1)
 

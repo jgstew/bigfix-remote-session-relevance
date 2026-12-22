@@ -11,7 +11,7 @@ license = { file = "LICENSE" }
 authors = [
     { name = "JGStew", email = "admin@jgstew.com" },
 ]
-requires-python = ">=3.11"
+requires-python = ">=3.11.5"
 keywords = ["bigfix", "session-relevance", "rest-api", "web-reports", "bigfix-explorer"]
 classifiers = [
   "Development Status :: 5 - Production/Stable",
